@@ -95,6 +95,7 @@
   .seg button.on.income { color: var(--pos); }
   .field { margin-bottom: 16px; }
   .field > label { display: block; font-size: 13px; color: var(--text-2); margin-bottom: 4px; }
+  .field > label .opt { color: var(--muted); margin-inline-start: 4px; }
   input, select {
     width: 100%; height: 48px; padding: 0 12px;
     border: 1px solid var(--line); border-radius: var(--r-control);
@@ -194,7 +195,11 @@
       </div>
     </div>
     <div class="field">
-      <label for="category">קטגוריה</label>
+      <label for="note">תיאור</label>
+      <input id="note" placeholder="למשל: סופר, דלק, שיעור פרטי" enterkeyhint="done">
+    </div>
+    <div class="field">
+      <label for="category">קטגוריה <span class="opt">לא חובה</span></label>
       <div class="row" id="catPick">
         <select id="category"></select>
         <button type="button" class="icon-btn" id="addCat" aria-label="קטגוריה חדשה"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
@@ -208,10 +213,6 @@
     <div class="field">
       <label for="date">תאריך</label>
       <input id="date" type="date">
-    </div>
-    <div class="field">
-      <label for="note">הערה</label>
-      <input id="note" placeholder="לא חובה">
     </div>
     <button class="primary" type="submit">שמירה</button>
   </form>
@@ -250,6 +251,12 @@ const DEFAULTS = {
 
 const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2'];
 const OTHER_COLOR = '#b3aca2';
+// Entries without a category are stored with category '' and grouped under this key.
+const NONE = '__none__';
+const NONE_LABEL = 'ללא קטגוריה';
+const NONE_COLOR = '#ddd7ce';
+const catKey = c => c || NONE;
+const catLabel = k => k === NONE ? NONE_LABEL : k;
 const OTHER = 'אחר';
 
 const money = new Intl.NumberFormat('he-IL', { style: 'currency', currency: 'ILS' });
@@ -269,7 +276,7 @@ function isValid(d) {
 const isEntry = e => e && (e.type === 'income' || e.type === 'expense')
   && typeof e.amount === 'number' && Number.isFinite(e.amount) && e.amount > 0
   && typeof e.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.date)
-  && typeof e.category === 'string' && e.category !== '' && typeof e.id === 'string'
+  && typeof e.category === 'string' && typeof e.id === 'string'
   && (e.note === undefined || typeof e.note === 'string');
 const isBackup = d => isValid(d) && d.entries.every(isEntry)
   && [...d.categories.income, ...d.categories.expense].every(c => typeof c === 'string');
@@ -292,8 +299,15 @@ const today = new Date();
 let ym = { y: today.getFullYear(), m: today.getMonth() };
 
 
-function fillCategories(selected) {
-  $('category').innerHTML = data.categories[type].map(c => `<option${c === selected ? ' selected' : ''}>${esc(c)}</option>`).join('');
+function fillCategories(selected = '') {
+  $('category').innerHTML = `<option value="">${NONE_LABEL}</option>`
+    + data.categories[type].map(c => `<option${c === selected ? ' selected' : ''}>${esc(c)}</option>`).join('');
+}
+
+function sumByCategory(items, t) {
+  const totals = new Map();
+  for (const e of items) if (e.type === t) totals.set(catKey(e.category), (totals.get(catKey(e.category)) || 0) + e.amount);
+  return totals;
 }
 
 function monthItems() {
@@ -309,17 +323,16 @@ function arc(cx, cy, r0, r1, a0, a1) {
 }
 
 function renderChart(items) {
-  const byCat = new Map();
-  for (const e of items.filter(e => e.type === 'expense')) byCat.set(e.category, (byCat.get(e.category) || 0) + e.amount);
-  // The 7 biggest categories get their own color; anything smaller is folded into "אחר".
-  const ranked = [...byCat].filter(([c]) => c !== OTHER).sort((a, b) => b[1] - a[1]);
+  const byCat = sumByCategory(items, 'expense');
+  // The 7 biggest categories get their own color; smaller ones fold into "אחר"; uncategorized stays its own slice, last.
+  const ranked = [...byCat].filter(([c]) => c !== OTHER && c !== NONE).sort((a, b) => b[1] - a[1]);
   const slices = ranked.slice(0, SERIES.length).map(([name, value], i) => ({ name, value, color: SERIES[i] }));
   const rest = (byCat.get(OTHER) || 0) + ranked.slice(SERIES.length).reduce((s, x) => s + x[1], 0);
   if (rest) slices.push({ name: OTHER, value: rest, color: OTHER_COLOR });
-  const totals = new Map(slices.map(s => [s.name, s.value]));
+  if (byCat.has(NONE)) slices.push({ name: NONE, value: byCat.get(NONE), color: NONE_COLOR });
   const total = slices.reduce((s, x) => s + x.value, 0);
   if (!total) { $('chartWrap').innerHTML = '<div class="empty">אין הוצאות בחודש הזה</div>'; return; }
-  if (focusCat && !totals.has(focusCat)) focusCat = null;
+  if (focusCat && !slices.some(s => s.name === focusCat)) focusCat = null;
 
   let a = 0, paths = '';
   for (const s of slices) {
@@ -327,12 +340,12 @@ function renderChart(items) {
     const d = slices.length === 1
       ? arc(100, 100, 62, 96, 0, Math.PI * 2 - 0.0001)
       : arc(100, 100, 62, 96, a, a + sweep);
-    paths += `<path d="${d}" fill="${s.color}" stroke="var(--card)" stroke-width="2" stroke-linejoin="round" data-cat="${esc(s.name)}"${s.name === focusCat ? ' class="sel"' : ''}><title>${esc(s.name)}: ${esc(money.format(s.value))}</title></path>`;
+    paths += `<path d="${d}" fill="${s.color}" stroke="var(--card)" stroke-width="2" stroke-linejoin="round" data-cat="${esc(s.name)}"${s.name === focusCat ? ' class="sel"' : ''}><title>${esc(catLabel(s.name))}: ${esc(money.format(s.value))}</title></path>`;
     a += sweep;
   }
   const f = focusCat && slices.find(s => s.name === focusCat);
   const center = f
-    ? `<div class="label">${esc(f.name)} · ${pctFmt.format(f.value / total)}</div><bdi class="num">${esc(money.format(f.value))}</bdi>`
+    ? `<div class="label">${esc(catLabel(f.name))} ·${pctFmt.format(f.value / total)}</div><bdi class="num">${esc(money.format(f.value))}</bdi>`
     : `<div class="label">סך הוצאות</div><bdi class="num">${esc(money.format(total))}</bdi>`;
 
   $('chartWrap').innerHTML = `
@@ -345,7 +358,7 @@ function renderChart(items) {
     <ul class="legend">${slices.map(s => `
       <li data-cat="${esc(s.name)}"${s.name === focusCat ? ' class="sel"' : ''}>
         <span class="swatch" style="background:${s.color}"></span>
-        <span>${esc(s.name)}</span>
+        <span>${esc(catLabel(s.name))}</span>
         <bdi class="num">${esc(money.format(s.value))}</bdi>
         <span class="pct num">${pctFmt.format(s.value / total)}</span>
       </li>`).join('')}
@@ -353,13 +366,11 @@ function renderChart(items) {
 }
 
 function renderIncome(items) {
-  const totals = new Map();
-  for (const e of items.filter(e => e.type === 'income')) totals.set(e.category, (totals.get(e.category) || 0) + e.amount);
-  const rows = [...totals].sort((a, b) => b[1] - a[1]);
+  const rows = [...sumByCategory(items, 'income')].sort((a, b) => (a[0] === NONE) - (b[0] === NONE) || b[1] - a[1]);
   $('incomeWrap').innerHTML = rows.length ? `
     <div class="sub">
       <h3>הכנסות לפי קטגוריה</h3>
-      ${rows.map(([c, v]) => `<div class="r"><span>${esc(c)}</span><bdi class="num">${esc(money.format(v))}</bdi></div>`).join('')}
+      ${rows.map(([c, v]) => `<div class="r"><span>${esc(catLabel(c))}</span><bdi class="num">${esc(money.format(v))}</bdi></div>`).join('')}
     </div>` : '';
 }
 
@@ -380,8 +391,8 @@ function render() {
   $('list').innerHTML = items.length ? items.map(e => `
     <div class="tx">
       <div class="info">
-        <div class="cat">${esc(e.category)}</div>
-        <div class="meta">${fmtDate(e.date)}${e.note ? ' · <bdi>' + esc(e.note) + '</bdi>' : ''}</div>
+        <div class="cat"><bdi>${esc(e.note || e.category || (e.type === 'income' ? 'הכנסה' : 'הוצאה'))}</bdi></div>
+        <div class="meta">${fmtDate(e.date)}${e.note && e.category ? ' · ' + esc(e.category) : ''}</div>
       </div>
       <div class="amt num ${e.type === 'income' ? 'pos' : 'neg'}">${signed(e.amount, e.type)}</div>
       <button class="del" data-id="${esc(e.id)}" aria-label="מחיקה"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
@@ -420,7 +431,7 @@ $('form').onsubmit = ev => {
   if (!date) { alert('נא לבחור תאריך'); return; }
   data.entries.push({ id: newId(), type, amount, category: $('category').value, date, note: $('note').value.trim() });
   save();
-  $('amount').value = ''; $('note').value = '';
+  $('amount').value = ''; $('note').value = ''; $('category').value = '';
   const [y, m] = date.split('-').map(Number);
   ym = { y, m: m - 1 };
   render();
