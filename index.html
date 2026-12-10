@@ -155,6 +155,7 @@
     transition: background-color 150ms var(--ease), transform 150ms var(--ease);
   }
   .primary:active { transform: scale(0.98); background: #172c27; }
+  .primary:disabled { opacity: 0.4; transform: none; }
   [hidden] { display: none !important; }
 
   /* Expenses chart */
@@ -218,6 +219,26 @@
   .sheet-actions { display: flex; gap: 8px; margin-top: 4px; }
   .sheet-actions > * { flex: 1; margin: 0; }
   .sheet-actions .text-btn { height: 52px; border-radius: 12px; background: var(--card); }
+
+  /* Bank import */
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -10px 0 6px; }
+  .card-head h2 { margin: 0; }
+  .card-head .icon-btn { width: 40px; height: 40px; border: 0; background: none; margin-inline-end: -8px; }
+  .bank-status { margin: -8px 0 12px; font-size: 13px; color: var(--text-2); }
+  .bank-status.err { color: var(--neg); }
+  .bank-rows { max-height: 56dvh; overflow-y: auto; margin: 0 -16px 12px; padding: 0 16px; }
+  .bank-row { display: grid; grid-template-columns: 28px 1fr; gap: 4px 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .bank-row:first-child { border-top: 0; }
+  .bank-row > input[type="checkbox"] { width: 20px; height: 20px; margin: 14px 0 0; accent-color: var(--accent); }
+  .bank-row .note { height: 48px; }
+  .bank-row .line2 { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }
+  .bank-row .line2 input { height: 40px; font-size: 14px; padding: 0 10px; }
+  .bank-row .line2 .amt-in { text-align: right; font-variant-numeric: tabular-nums; }
+  .bank-row .kind { height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--card); font-size: 14px; font-weight: 500; }
+  .bank-row .kind.expense { color: var(--neg); }
+  .bank-row .kind.income { color: var(--pos); }
+  .bank-row .dup { grid-column: 2; font-size: 12px; color: var(--muted); }
+  .bank-row.off .note, .bank-row.off .line2 { opacity: 0.45; }
 </style>
 </head>
 <body>
@@ -283,7 +304,11 @@
 
 
   <section class="card">
-    <h2>תנועות החודש</h2>
+    <div class="card-head">
+      <h2>תנועות החודש</h2>
+      <button type="button" class="icon-btn" id="bankBtn" aria-label="ייבוא מקובץ של הבנק"><svg class="i" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg></button>
+    </div>
+    <input type="file" id="bankFile" accept=".pdf,.png,.jpg,.jpeg,.csv,.xls,.xlsx,application/pdf,image/png,image/jpeg" hidden>
     <div id="list"></div>
   </section>
 
@@ -366,6 +391,18 @@
       <div class="sheet-actions">
         <button type="button" class="text-btn" id="editCancel">ביטול</button>
         <button type="submit" class="primary">שמירה</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="bankDlg" aria-labelledby="bankTitle">
+    <form id="bankForm" autocomplete="off">
+      <h2 id="bankTitle">ייבוא מהבנק</h2>
+      <p class="bank-status" id="bankStatus" role="status"></p>
+      <div class="bank-rows" id="bankRows"></div>
+      <div class="sheet-actions">
+        <button type="button" class="text-btn" id="bankCancel">ביטול</button>
+        <button type="submit" class="primary" id="bankAdd" disabled>הוספה</button>
       </div>
     </form>
   </dialog>
@@ -660,6 +697,324 @@ $('list').onclick = ev => {
   data.entries = data.entries.filter(e => e.id !== btn.dataset.id);
   save();
   render();
+};
+
+// Bank import. Everything is read on the phone; only the reader libraries are downloaded, on first use.
+const LIBS = {
+  pdf: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs',
+  pdfWorker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs',
+  xlsx: 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs',
+  ocr: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
+};
+const libCache = {};
+function lib(name) {
+  if (!libCache[name]) {
+    libCache[name] = (name === 'ocr'
+      ? new Promise((ok, fail) => {
+          const s = document.createElement('script');
+          s.src = LIBS.ocr; s.onload = () => ok(window.Tesseract); s.onerror = fail;
+          document.head.append(s);
+        })
+      : import(LIBS[name]).then(m => {
+          if (name === 'pdf') m.GlobalWorkerOptions.workerSrc = LIBS.pdfWorker;
+          return m;
+        })
+    ).catch(err => { delete libCache[name]; throw Object.assign(new Error('lib'), { cause: err }); });
+  }
+  return libCache[name];
+}
+
+// A "line" is a list of cells { v, x }: v is a string, number or Date, x is the column position.
+const HEAD = [
+  ['date', /^תאריך( עסקה| פעולה| רכישה)?$/],
+  ['note', /תיאור|פרטים|בית העסק|שם העסק|הפעולה$/],
+  ['debit', /^חובה|^חיוב$|^סכום חיוב|^סכום החיוב/],
+  ['credit', /^זכות|^זיכוי/],
+  ['balance', /יתרה/],
+  ['amount', /^סכום( העסקה| בש"ח| בשקלים)?$/],
+];
+const SKIP_NOTE = /יתרה|סה"כ|סך הכל|סיכום|total/i;
+const INCOME_HINT = /משכורת|זיכוי|החזר|הפקדה|קצבה|ביטוח לאומי|העברה מ/;
+const FINAL = /[ךםןףץ]/;
+
+function toDate(v) {
+  if (v instanceof Date && !isNaN(v)) return iso(v);
+  const s = String(v ?? '').trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return valid(+m[1], +m[2], +m[3]);
+  m = s.match(/(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})(?!\d)/);
+  if (m) return valid(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2], +m[1]);
+  return null;
+  function valid(y, mo, d) {
+    const dt = new Date(y, mo - 1, d);
+    return y > 1990 && dt.getMonth() === mo - 1 && dt.getDate() === d ? iso(dt) : null;
+  }
+}
+// Returns a signed number, or null. Handles 1,234.56  -1,234.56  1,234.56-  (1,234.56)  ₪ 50
+function toAmount(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const s = String(v ?? '').replace(/[\s ‎‏₪]|ש"ח|ILS/g, '').replace(/−/g, '-');
+  const m = s.match(/^(\()?(-)?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(-)?(\))?$/);
+  if (!m) return null;
+  const n = parseFloat(m[3].replace(/,/g, '') + (m[4] || ''));
+  return (m[1] && m[6]) || m[2] || m[5] ? -n : n;
+}
+const hasDecimals = v => typeof v === 'string' && /\.\d{2}\)?-?$/.test(v.replace(/[\s₪]/g, ''));
+const isText = v => typeof v === 'string' && /[A-Za-z֐-׿]{2}/.test(v) && toDate(v) === null && toAmount(v) === null;
+
+// Some PDFs store Hebrew in visual order ("יול ימר" instead of "רמי לוי"). Final letters give it away.
+function needsFlip(lines) {
+  let start = 0, end = 0;
+  for (const l of lines) for (const c of l) {
+    if (typeof c.v !== 'string') continue;
+    for (const w of c.v.match(/[א-ת]{2,}/g) || []) {
+      if (FINAL.test(w[0])) start++;
+      if (FINAL.test(w.at(-1))) end++;
+    }
+  }
+  return start > end;
+}
+const flip = s => [...s].reverse().join('').replace(/[\d.,/:-]+/g, n => [...n].reverse().join(''));
+
+function findHeader(lines) {
+  for (let i = 0; i < Math.min(lines.length, 40); i++) {
+    const cols = {};
+    lines[i].forEach((c, n) => {
+      const t = String(c.v ?? '').replace(/\s+/g, ' ').trim();
+      const key = HEAD.find(([k, re]) => !(k in cols) && re.test(t))?.[0];
+      // Columns we don't use (reference no., value date) still count, so their numbers don't leak into amounts.
+      cols[key ?? `other${n}`] = c.x;
+    });
+    if ('date' in cols && ('debit' in cols || 'credit' in cols || 'amount' in cols)) return { at: i, cols };
+  }
+  return null;
+}
+function nearestCol(cols, x) {
+  let best = null, dist = Infinity;
+  for (const [k, cx] of Object.entries(cols)) {
+    const d = Math.abs(cx - x);
+    if (d < dist) { best = k; dist = d; }
+  }
+  return best;
+}
+
+function parseLines(lines) {
+  if (needsFlip(lines)) lines = lines.map(l => l.map(c => typeof c.v === "string" ? { ...c, v: flip(c.v) } : c));
+  const head = findHeader(lines);
+  const card = head && /בית העסק|שם העסק|חיוב/.test(lines[head.at].map(c => c.v).join(' '));
+  const out = [];
+  for (const line of head ? lines.slice(head.at + 1) : lines) {
+    let date = null, note = [], amount = null, type = null;
+    if (head) {
+      const by = { date: [], note: [], debit: [], credit: [], amount: [], balance: [] };
+      for (const c of line) by[nearestCol(head.cols, c.x)]?.push(c.v);
+      date = by.date.map(toDate).find(Boolean) ?? line.map(c => toDate(c.v)).find(Boolean);
+      note = by.note.filter(isText);
+      if (!note.length) note = line.map(c => c.v).filter(isText);
+      const debit = by.debit.map(toAmount).find(n => n), credit = by.credit.map(toAmount).find(n => n);
+      const plain = by.amount.map(toAmount).find(n => n);
+      // A negative charge is a refund, a negative credit is a reversal.
+      if (debit) { amount = debit; type = debit < 0 ? 'income' : 'expense'; }
+      else if (credit) { amount = credit; type = credit < 0 ? 'expense' : 'income'; }
+      else if (plain) { amount = plain; type = card ? (plain < 0 ? 'income' : 'expense') : (plain < 0 ? 'expense' : 'income'); }
+    } else {
+      date = line.map(c => toDate(c.v)).find(Boolean);
+      note = line.map(c => c.v).filter(isText);
+      const nums = line.filter(c => toDate(c.v) === null && toAmount(c.v) !== null);
+      const pick = (nums.some(c => hasDecimals(c.v)) ? nums.filter(c => hasDecimals(c.v)) : nums)
+        .filter(c => toAmount(c.v) !== 0);
+      // Reading right to left the balance comes last, so the first amount is the movement.
+      const c = pick[0];
+      if (c) {
+        amount = toAmount(c.v);
+        type = amount < 0 ? 'expense' : (INCOME_HINT.test(note.join(' ')) ? 'income' : 'expense');
+      }
+    }
+    const text = note.join(' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!date || !amount || SKIP_NOTE.test(text)) continue;
+    out.push({ date, amount: Math.round(Math.abs(amount) * 100) / 100, type, note: text });
+  }
+  return out;
+}
+
+async function readSheet(file) {
+  const XLSX = await lib('xlsx');
+  let wb;
+  if (/\.csv$/i.test(file.name) || file.type === 'text/csv') {
+    const buf = await file.arrayBuffer();
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+    catch { text = new TextDecoder('windows-1255').decode(buf); }
+    // raw: keep cells as text, so 03/11 stays 3 November instead of a US-style March 11
+    wb = XLSX.read(text.replace(/^﻿/, ''), { type: 'string', raw: true });
+  } else {
+    wb = XLSX.read(await file.arrayBuffer(), { cellDates: true });
+  }
+  const rows = [];
+  for (const name of wb.SheetNames) {
+    const lines = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: null, blankrows: false })
+      .map(r => r.map((v, x) => ({ v: typeof v === 'string' ? v.trim() : v, x })).filter(c => c.v !== null && c.v !== ''));
+    rows.push(...parseLines(lines));
+  }
+  return rows;
+}
+
+// Groups positioned words into lines, right to left.
+function toLines(items) {
+  const lines = [];
+  for (const it of items.sort((a, b) => b.y - a.y || b.x - a.x)) {
+    const l = lines.find(l => Math.abs(l.y - it.y) <= 3);
+    if (l) l.cells.push(it); else lines.push({ y: it.y, cells: [it] });
+  }
+  return lines.map(l => l.cells.sort((a, b) => b.x - a.x).map(c => ({ v: c.v, x: c.x })));
+}
+
+async function readPdf(file, progress) {
+  const pdfjs = await lib('pdf');
+  const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  let lines = [], scanned = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p);
+    const items = (await page.getTextContent()).items
+      .filter(it => it.str && it.str.trim())
+      .map(it => ({ v: it.str.trim(), x: Math.round(it.transform[4] + it.width / 2), y: Math.round(it.transform[5]) }));
+    if (items.length > 5) lines.push(...toLines(items));
+    else scanned.push(page);
+  }
+  const rows = parseLines(lines);
+  for (const [i, page] of scanned.entries()) {
+    progress(`סורק עמוד ${i + 1} מתוך ${scanned.length}`);
+    const view = page.getViewport({ scale: 2.5 });
+    const canvas = Object.assign(document.createElement('canvas'), { width: view.width, height: view.height });
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport: view }).promise;
+    rows.push(...await readImage(canvas, progress));
+  }
+  return rows;
+}
+
+async function readImage(src, progress) {
+  const T = await lib('ocr');
+  progress('קורא את התמונה. בפעם הראשונה זה לוקח קצת יותר זמן');
+  const worker = await T.createWorker('heb+eng');
+  try {
+    const { data } = await worker.recognize(src);
+    const lines = data.lines.map(l => l.words.map(w => ({ v: w.text, x: Math.round((w.bbox.x0 + w.bbox.x1) / 2), y: l.bbox.y0 })));
+    // OCR gives single words, so glue neighbouring words into description cells.
+    return parseLines(lines.map(words => {
+      const cells = [];
+      for (const w of words.sort((a, b) => b.x - a.x)) {
+        const last = cells.at(-1);
+        if (last && isText(last.v) && isText(w.v)) last.v += ' ' + w.v; else cells.push({ ...w });
+      }
+      return cells;
+    }));
+  } finally {
+    await worker.terminate();
+  }
+}
+
+let bankRows = [];
+const entryKey = e => `${e.date}|${e.type}|${Math.round(e.amount * 100)}`;
+function markDuplicates() {
+  const seen = new Set(data.entries.map(entryKey));
+  for (const r of bankRows) {
+    const k = entryKey(r);
+    r.dup = seen.has(k);
+    r.on = !r.dup;
+    seen.add(k);
+  }
+}
+function bankStatus(text, err) {
+  $('bankStatus').textContent = text;
+  $('bankStatus').classList.toggle('err', !!err);
+}
+function renderBankRows() {
+  $('bankRows').innerHTML = bankRows.map((r, i) => `
+    <div class="bank-row${r.on ? '' : ' off'}" data-i="${i}">
+      <input type="checkbox" data-f="on"${r.on ? ' checked' : ''} aria-label="להוסיף את השורה">
+      <input class="note" data-f="note" value="${esc(r.note)}" aria-label="תיאור">
+      <div class="line2">
+        <input type="date" data-f="date" value="${esc(r.date)}" aria-label="תאריך">
+        <input class="amt-in" data-f="amount" inputmode="decimal" dir="ltr" value="${esc(r.amount.toFixed(2))}" aria-label="סכום">
+        <button type="button" class="kind ${r.type}" data-f="type">${r.type === 'income' ? 'הכנסה' : 'הוצאה'}</button>
+      </div>
+      ${r.dup ? '<div class="dup">כבר קיימת תנועה כזאת, לכן היא לא מסומנת</div>' : ''}
+    </div>`).join('');
+  updateBankCount();
+}
+function updateBankCount() {
+  const n = bankRows.filter(r => r.on).length;
+  $('bankAdd').disabled = n === 0;
+  $('bankAdd').textContent = n === 1 ? 'הוספת תנועה אחת' : `הוספת ${n} תנועות`;
+}
+$('bankRows').addEventListener('input', ev => {
+  const row = ev.target.closest('.bank-row'), f = ev.target.dataset.f;
+  if (!row || !f) return;
+  const r = bankRows[row.dataset.i];
+  if (f === 'on') { r.on = ev.target.checked; row.classList.toggle('off', !r.on); updateBankCount(); }
+  else if (f === 'note') r.note = ev.target.value;
+  else if (f === 'date') r.date = ev.target.value;
+  else if (f === 'amount') r.amount = Math.round(parseFloat(ev.target.value.replace(/,/g, '')) * 100) / 100;
+});
+$('bankRows').addEventListener('click', ev => {
+  const btn = ev.target.closest('[data-f="type"]');
+  if (!btn) return;
+  const r = bankRows[btn.closest('.bank-row').dataset.i];
+  r.type = r.type === 'income' ? 'expense' : 'income';
+  btn.className = `kind ${r.type}`;
+  btn.textContent = r.type === 'income' ? 'הכנסה' : 'הוצאה';
+});
+
+async function importBankFile(file) {
+  bankRows = [];
+  $('bankRows').innerHTML = '';
+  updateBankCount();
+  bankStatus('קורא את הקובץ…');
+  if (!$('bankDlg').open) $('bankDlg').showModal();
+  try {
+    const name = file.name.toLowerCase();
+    let rows;
+    if (name.endsWith('.pdf') || file.type === 'application/pdf') rows = await readPdf(file, bankStatus);
+    else if (/\.(png|jpe?g)$/.test(name) || /^image\//.test(file.type)) rows = await readImage(file, bankStatus);
+    else rows = await readSheet(file);
+    bankRows = rows.map(r => ({ ...r }));
+    markDuplicates();
+    const dups = bankRows.filter(r => r.dup).length;
+    bankStatus(!bankRows.length
+      ? 'לא מצאתי תנועות בקובץ. אם יש לבנק אפשרות לייצא לאקסל, זה הכי אמין'
+      : `נמצאו ${bankRows.length} תנועות${dups ? `, מתוכן ${dups} כבר קיימות` : ''}. כדאי לעבור עליהן לפני ההוספה`, !bankRows.length);
+    renderBankRows();
+  } catch (err) {
+    console.error(err);
+    bankStatus(err.message === 'lib'
+      ? 'צריך חיבור לאינטרנט בפעם הראשונה, כדי להוריד את קורא הקבצים'
+      : 'לא הצלחתי לקרוא את הקובץ', true);
+  }
+}
+$('bankBtn').onclick = () => $('bankFile').click();
+$('bankFile').onchange = () => {
+  const f = $('bankFile').files[0];
+  $('bankFile').value = '';
+  if (f) importBankFile(f);
+};
+$('bankCancel').onclick = () => $('bankDlg').close();
+$('bankForm').onsubmit = ev => {
+  ev.preventDefault();
+  const add = bankRows.filter(r => r.on).map(r => ({
+    id: newId(), type: r.type, amount: r.amount, category: '', date: r.date, note: String(r.note || '').trim(),
+  }));
+  const bad = add.findIndex(e => !isEntry(e));
+  if (bad >= 0) { alert('באחת השורות חסר תאריך או סכום. נא לתקן או לבטל את הסימון שלה'); return; }
+  data.entries.push(...add);
+  save();
+  $('bankDlg').close();
+  // Statements usually cover an earlier month, so jump to the newest month that was added.
+  const last = add.map(e => e.date).sort().at(-1);
+  ym = { y: +last.slice(0, 4), m: +last.slice(5, 7) - 1 };
+  render();
+  views[0].scrollTo({ top: 0 });
+  const months = [...new Set(add.map(e => e.date.slice(0, 7)))].length;
+  alert(`נוספו ${add.length} תנועות${months > 1 ? ` ב-${months} חודשים` : ''}, ללא קטגוריה. אפשר לשייך קטגוריה בלחיצה על העיפרון`);
 };
 
 // Edit sheet
