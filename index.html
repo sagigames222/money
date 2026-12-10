@@ -184,8 +184,9 @@
   .tx .cat { font-weight: 500; }
   .tx .meta { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tx .amt { font-weight: 500; }
-  .tx .del { width: 40px; height: 40px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; border-radius: 8px; margin-inline-end: -8px; }
-  .tx .del:active { background: var(--raised); }
+  .tx .row-btn { width: 40px; height: 40px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; border-radius: 8px; }
+  .tx .row-btns { display: flex; margin-inline-end: -8px; }
+  .tx .row-btn:active { background: var(--raised); }
   .empty { color: var(--muted); text-align: center; padding: 12px 0; font-size: 14px; }
 
   /* Backup */
@@ -202,6 +203,21 @@
   .plan-row .amount-wrap span { inset-inline-end: 12px; font-size: 16px; }
   .when { font-size: 13px; color: var(--muted); }
   .when.late { color: var(--neg); }
+
+  /* Edit sheet */
+  dialog.sheet {
+    margin: auto auto 0; width: 100%; max-width: 520px; max-height: 90dvh;
+    border: 0; border-radius: var(--r-card) var(--r-card) 0 0;
+    padding: 0; background: var(--card); color: var(--text);
+  }
+  dialog.sheet form { padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
+  dialog.sheet[open] { animation: sheet-in 250ms var(--ease); }
+  dialog.sheet::backdrop { background: rgba(24, 36, 30, 0.35); }
+  @keyframes sheet-in { from { transform: translateY(12px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { dialog.sheet[open] { animation: none; } }
+  .sheet-actions { display: flex; gap: 8px; margin-top: 4px; }
+  .sheet-actions > * { flex: 1; margin: 0; }
+  .sheet-actions .text-btn { height: 52px; border-radius: 12px; background: var(--card); }
 </style>
 </head>
 <body>
@@ -328,6 +344,31 @@
     </section>
   </div></section>
   </main>
+
+  <dialog class="sheet" id="editDlg" aria-labelledby="editTitle">
+    <form id="editForm" autocomplete="off">
+      <h2 id="editTitle">עריכת תנועה</h2>
+      <div class="field">
+        <label for="editNote">תיאור</label>
+        <input id="editNote" enterkeyhint="next">
+      </div>
+      <div class="field">
+        <label for="editAmount">סכום</label>
+        <div class="amount-wrap">
+          <input id="editAmount" inputmode="decimal" dir="ltr">
+          <span aria-hidden="true">₪</span>
+        </div>
+      </div>
+      <div class="field">
+        <label for="editCat">קטגוריה <span class="opt">לא חובה</span></label>
+        <select id="editCat"></select>
+      </div>
+      <div class="sheet-actions">
+        <button type="button" class="text-btn" id="editCancel">ביטול</button>
+        <button type="submit" class="primary">שמירה</button>
+      </div>
+    </form>
+  </dialog>
 
   <nav class="tabbar" aria-label="ניווט">
     <button class="tab on" data-view="0" aria-current="page" aria-label="תנועות">
@@ -496,7 +537,10 @@ function render() {
         <div class="meta">${fmtDate(e.date)}${e.note && e.category ? ' · ' + esc(e.category) : ''}</div>
       </div>
       <div class="amt num ${e.type === 'income' ? 'pos' : 'neg'}">${signed(e.amount, e.type)}</div>
-      <button class="del" data-id="${esc(e.id)}" aria-label="מחיקה"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+      <div class="row-btns">
+        <button class="row-btn edit" data-id="${esc(e.id)}" aria-label="עריכה"><svg class="i" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></button>
+        <button class="row-btn del" data-id="${esc(e.id)}" aria-label="מחיקה"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+      </div>
     </div>`).join('') : '<div class="empty">עוד אין תנועות בחודש הזה</div>';
 }
 
@@ -575,7 +619,7 @@ function renderPlans() {
         <div class="meta">${fmtDate(p.date)} · <span class="when${days < 0 ? ' late' : ''}">${esc(relDays.format(days, 'day'))}</span></div>
       </div>
       <div class="amt num"><bdi>${esc(money.format(p.amount))}</bdi></div>
-      <button class="del" data-id="${esc(p.id)}" aria-label="מחיקה"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+      <div class="row-btns"><button class="row-btn del" data-id="${esc(p.id)}" aria-label="מחיקה"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button></div>
     </div>`;
   }).join('') : '<div class="empty">עוד אין הוצאות מתוכננות</div>';
 }
@@ -609,10 +653,40 @@ document.querySelectorAll('.chart-wrap').forEach(wrap => wrap.onclick = ev => {
 });
 
 $('list').onclick = ev => {
+  const edit = ev.target.closest('.edit');
+  if (edit) { openEdit(edit.dataset.id); return; }
   const btn = ev.target.closest('.del');
   if (!btn || !confirm('למחוק את התנועה?')) return;
   data.entries = data.entries.filter(e => e.id !== btn.dataset.id);
   save();
+  render();
+};
+
+// Edit sheet
+let editing = null;
+function openEdit(id) {
+  editing = data.entries.find(e => e.id === id);
+  if (!editing) return;
+  const cats = data.categories[editing.type];
+  const options = editing.category && !cats.includes(editing.category) ? [...cats, editing.category] : cats;
+  $('editTitle').textContent = editing.type === 'income' ? 'עריכת הכנסה' : 'עריכת הוצאה';
+  $('editNote').value = editing.note || '';
+  $('editAmount').value = String(editing.amount);
+  $('editCat').innerHTML = `<option value="">${NONE_LABEL}</option>`
+    + options.map(c => `<option${c === editing.category ? ' selected' : ''}>${esc(c)}</option>`).join('');
+  $('editDlg').showModal();
+}
+$('editCancel').onclick = () => $('editDlg').close();
+$('editDlg').onclick = ev => { if (ev.target === $('editDlg')) $('editDlg').close(); };
+$('editForm').onsubmit = ev => {
+  ev.preventDefault();
+  const amount = Math.round(parseFloat($('editAmount').value.replace(/,/g, '')) * 100) / 100;
+  if (!(amount > 0)) { alert('נא להזין סכום'); $('editAmount').focus(); return; }
+  editing.note = $('editNote').value.trim();
+  editing.amount = amount;
+  editing.category = $('editCat').value;
+  save();
+  $('editDlg').close();
   render();
 };
 
