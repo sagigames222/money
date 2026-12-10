@@ -50,10 +50,51 @@
   svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
   /* Page */
-  .page { max-width: 520px; margin: 0 auto; padding: calc(16px + env(safe-area-inset-top)) 16px calc(40px + env(safe-area-inset-bottom)); }
-  header { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; }
+  html, body { height: 100%; overflow: hidden; }
+  .app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+  header {
+    display: flex; align-items: center; gap: 8px;
+    width: 100%; max-width: 520px; margin: 0 auto;
+    padding: calc(16px + env(safe-area-inset-top)) 16px 16px;
+  }
+  header .nav { display: flex; gap: 8px; }
+  header .nav[hidden] { display: flex !important; visibility: hidden; }
+
+  /* Pages sit side by side; a swipe or a tab moves between them */
+  .pages {
+    flex: 1; min-height: 0; display: flex;
+    overflow-x: auto; overflow-y: hidden;
+    scroll-snap-type: x mandatory; scroll-behavior: smooth;
+    scrollbar-width: none; overscroll-behavior-x: contain;
+  }
+  .pages::-webkit-scrollbar { display: none; }
+  .view { flex: 0 0 100%; overflow-y: auto; scroll-snap-align: start; scroll-snap-stop: always; overscroll-behavior-y: contain; }
+  .view-inner { max-width: 520px; margin: 0 auto; padding: 4px 16px calc(64px + 32px + env(safe-area-inset-bottom)); }
+  @media (prefers-reduced-motion: reduce) { .pages { scroll-behavior: auto; } }
+
+  /* Floating tab bar, square by design */
+  .tabbar {
+    position: fixed; inset-inline: 16px; bottom: calc(12px + env(safe-area-inset-bottom));
+    max-width: 488px; margin: 0 auto;
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    background: var(--accent); border-radius: 0;
+    box-shadow: 0 8px 24px rgba(24, 36, 30, 0.18);
+  }
+  .tab {
+    position: relative; height: 64px; border: 0; background: none;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    color: rgba(255, 255, 255, 0.62); font-size: 12px;
+    transition: color 150ms var(--ease);
+  }
+  .tab.on { color: #fff; }
+  .tab::before {
+    content: ""; position: absolute; top: 0; inset-inline: 28px; height: 2px;
+    background: #fff; opacity: 0; transition: opacity 150ms var(--ease);
+  }
+  .tab.on::before { opacity: 1; }
+  .tab:focus-visible { outline: 2px solid #fff; outline-offset: -6px; }
   header .title { flex: 1; min-width: 0; }
-  header .app { font-size: 13px; color: var(--text-2); }
+  header .app-name { font-size: 13px; color: var(--text-2); }
   header h1 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 500; }
   .icon-btn {
     width: 44px; height: 44px; border-radius: var(--r-control);
@@ -155,32 +196,32 @@
   .backup .row > * { flex: 1; }
   .backup button { display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--card); color: var(--text); }
   .backup button svg { color: var(--muted); }
+
+  /* Future expenses */
+  .plan-total .num { display: block; font-size: 32px; line-height: 1.15; font-weight: 500; margin-top: 4px; }
+  .plan-total .count { margin-top: 4px; font-size: 13px; color: var(--muted); }
+  .plan-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .plan-row .amount-wrap input { height: 48px; font-size: 18px; padding-left: 36px; }
+  .plan-row .amount-wrap span { inset-inline-end: 12px; font-size: 16px; }
+  .when { font-size: 13px; color: var(--muted); }
+  .when.late { color: var(--neg); }
 </style>
 </head>
 <body>
-<div class="page">
+<div class="app">
   <header>
     <div class="title">
-      <div class="app" id="viewName">הכסף שלי</div>
+      <div class="app-name" id="viewName">תנועות</div>
       <h1 id="monthLabel"></h1>
     </div>
-    <button class="icon-btn" id="viewBtn" aria-label="גרפים"></button>
-    <button class="icon-btn" id="prev" aria-label="חודש קודם"><svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
-    <button class="icon-btn" id="next" aria-label="חודש הבא"><svg class="i" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+    <div class="nav" id="monthNav">
+      <button class="icon-btn" id="prev" aria-label="חודש קודם"><svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+      <button class="icon-btn" id="next" aria-label="חודש הבא"><svg class="i" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+    </div>
   </header>
 
-  <div id="chartsView" hidden>
-    <section class="card">
-      <h2 class="neg">הוצאות</h2>
-      <div class="chart-wrap" data-chart="expense"></div>
-    </section>
-    <section class="card">
-      <h2 class="pos">הכנסות</h2>
-      <div class="chart-wrap" data-chart="income"></div>
-    </section>
-  </div>
-
-  <div id="mainView">
+  <main class="pages" id="pages">
+  <section class="view" id="mainView" aria-label="תנועות"><div class="view-inner">
   <section class="card receipt">
     <div class="balance">
       <div class="label">יתרה החודש</div>
@@ -242,7 +283,69 @@
     </div>
     <input type="file" id="importFile" accept="application/json,.json" hidden>
   </section>
-  </div>
+  </div></section>
+
+  <section class="view" id="chartsView" aria-label="גרפים"><div class="view-inner">
+    <section class="card">
+      <h2 class="neg">הוצאות</h2>
+      <div class="chart-wrap" data-chart="expense"></div>
+    </section>
+    <section class="card">
+      <h2 class="pos">הכנסות</h2>
+      <div class="chart-wrap" data-chart="income"></div>
+    </section>
+  </div></section>
+
+  <section class="view" id="futureView" aria-label="הוצאות עתידיות"><div class="view-inner">
+    <section class="card plan-total">
+      <div class="label">סך הוצאות מתוכננות</div>
+      <bdi class="num" id="planTotal"></bdi>
+      <div class="count" id="planCount"></div>
+    </section>
+
+    <form class="card" id="planForm" autocomplete="off">
+      <h2>הוצאה עתידית חדשה</h2>
+      <div class="field">
+        <label for="planNote">על מה</label>
+        <input id="planNote" placeholder="למשל: מקרר חדש, טיסה לאילת" enterkeyhint="next">
+      </div>
+      <div class="plan-row">
+        <div class="field">
+          <label for="planAmount">סכום</label>
+          <div class="amount-wrap">
+            <input id="planAmount" inputmode="decimal" placeholder="0" dir="ltr">
+            <span aria-hidden="true">₪</span>
+          </div>
+        </div>
+        <div class="field">
+          <label for="planDate">צפי קנייה</label>
+          <input id="planDate" type="date">
+        </div>
+      </div>
+      <button class="primary" type="submit">הוספה לרשימה</button>
+    </form>
+
+    <section class="card">
+      <h2>לפי מועד</h2>
+      <div id="planList"></div>
+    </section>
+  </div></section>
+  </main>
+
+  <nav class="tabbar" aria-label="ניווט">
+    <button class="tab on" data-view="0" aria-current="page">
+      <svg class="i" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></svg>
+      תנועות
+    </button>
+    <button class="tab" data-view="1">
+      <svg class="i" viewBox="0 0 24 24"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+      גרפים
+    </button>
+    <button class="tab" data-view="2">
+      <svg class="i" viewBox="0 0 24 24"><path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h5"/><path d="M17.5 17.5 16 16.3V14"/><circle cx="16" cy="16" r="6"/></svg>
+      עתידיות
+    </button>
+  </nav>
 </div>
 
 <script>
@@ -284,14 +387,18 @@ const isEntry = e => e && (e.type === 'income' || e.type === 'expense')
   && typeof e.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.date)
   && typeof e.category === 'string' && typeof e.id === 'string'
   && (e.note === undefined || typeof e.note === 'string');
+const isPlan = p => p && typeof p.id === 'string' && typeof p.note === 'string'
+  && typeof p.amount === 'number' && Number.isFinite(p.amount) && p.amount > 0
+  && typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date);
 const isBackup = d => isValid(d) && d.entries.every(isEntry)
-  && [...d.categories.income, ...d.categories.expense].every(c => typeof c === 'string');
+  && [...d.categories.income, ...d.categories.expense].every(c => typeof c === 'string')
+  && (d.planned === undefined || (Array.isArray(d.planned) && d.planned.every(isPlan)));
 function loadData() {
-  try {
-    const d = JSON.parse(localStorage.getItem(KEY));
-    if (isValid(d)) return d;
-  } catch {}
-  return structuredClone(DEFAULTS);
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(KEY)); } catch {}
+  if (!isValid(d)) d = structuredClone(DEFAULTS);
+  if (!Array.isArray(d.planned)) d.planned = [];
+  return d;
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(data)); }
@@ -301,6 +408,8 @@ function save() {
 let data = loadData();
 let type = 'expense';
 const focus = { expense: null, income: null };
+let page = 0;
+const PAGE_NAMES = ['תנועות', 'גרפים', 'תכנון'];
 const today = new Date();
 let ym = { y: today.getFullYear(), m: today.getMonth() };
 
@@ -375,7 +484,8 @@ function renderChart(items, chartType) {
 }
 
 function render() {
-  $('monthLabel').textContent = new Date(ym.y, ym.m, 1).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' });
+  renderHeader();
+  renderPlans();
   const items = monthItems();
   const cents = x => Math.round(x * 100) / 100;
   const sum = t => cents(items.filter(e => e.type === t).reduce((s, e) => s + e.amount, 0));
@@ -437,26 +547,67 @@ $('form').onsubmit = ev => {
   render();
 };
 
-// The charts screen lives at #charts, so the phone's back button returns to the main screen.
-const ICON_CHART = '<svg class="i" viewBox="0 0 24 24"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>';
-const ICON_LIST = '<svg class="i" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M3 12h18"/><path d="M3 18h18"/></svg>';
-let openedCharts = false;
-function applyView() {
-  const charts = location.hash === '#charts';
-  $('chartsView').hidden = !charts;
-  $('mainView').hidden = charts;
-  $('viewName').textContent = charts ? 'גרפים' : 'הכסף שלי';
-  $('viewBtn').innerHTML = charts ? ICON_LIST : ICON_CHART;
-  $('viewBtn').setAttribute('aria-label', charts ? 'חזרה לתנועות' : 'גרפים');
-  window.scrollTo(0, 0);
+// Pages: the tab bar and a sideways swipe both move the scroll-snap track.
+const views = [...document.querySelectorAll('.view')];
+const tabs = [...document.querySelectorAll('.tab')];
+function renderHeader() {
+  $('viewName').textContent = PAGE_NAMES[page];
+  $('monthLabel').textContent = page === 2
+    ? 'הוצאות עתידיות'
+    : new Date(ym.y, ym.m, 1).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' });
+  $('monthNav').hidden = page === 2;
+  tabs.forEach((t, i) => {
+    t.classList.toggle('on', i === page);
+    if (i === page) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+  });
 }
-$('viewBtn').onclick = () => {
-  if (location.hash !== '#charts') { openedCharts = true; location.hash = 'charts'; }
-  else if (openedCharts) history.back();
-  else { history.replaceState(null, '', location.pathname); applyView(); }
+tabs.forEach((t, i) => t.onclick = () => views[i].scrollIntoView({ block: 'nearest', inline: 'start' }));
+$('pages').addEventListener('scroll', () => {
+  const i = Math.round(Math.abs($('pages').scrollLeft) / $('pages').clientWidth);
+  if (i !== page && views[i]) { page = i; renderHeader(); }
+}, { passive: true });
+
+// Future expenses
+const relDays = new Intl.RelativeTimeFormat('he', { numeric: 'auto' });
+function renderPlans() {
+  const plans = [...data.planned].sort((a, b) => a.date.localeCompare(b.date));
+  const total = Math.round(plans.reduce((s, p) => s + p.amount, 0) * 100) / 100;
+  $('planTotal').textContent = money.format(total);
+  $('planCount').textContent = plans.length === 1 ? 'פריט אחד ברשימה' : `${plans.length} פריטים ברשימה`;
+  const now = new Date(iso(new Date()));
+  $('planList').innerHTML = plans.length ? plans.map(p => {
+    const days = Math.round((new Date(p.date) - now) / 86400000);
+    return `
+    <div class="tx">
+      <div class="info">
+        <div class="cat"><bdi>${esc(p.note)}</bdi></div>
+        <div class="meta">${fmtDate(p.date)} · <span class="when${days < 0 ? ' late' : ''}">${esc(relDays.format(days, 'day'))}</span></div>
+      </div>
+      <div class="amt num"><bdi>${esc(money.format(p.amount))}</bdi></div>
+      <button class="del" data-id="${esc(p.id)}" aria-label="מחיקה"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+    </div>`;
+  }).join('') : '<div class="empty">עוד אין הוצאות מתוכננות</div>';
+}
+$('planForm').onsubmit = ev => {
+  ev.preventDefault();
+  const note = $('planNote').value.trim();
+  if (!note) { alert('נא לכתוב על מה ההוצאה'); $('planNote').focus(); return; }
+  const amount = Math.round(parseFloat($('planAmount').value.replace(/,/g, '')) * 100) / 100;
+  if (!(amount > 0)) { alert('נא להזין סכום'); $('planAmount').focus(); return; }
+  const date = $('planDate').value;
+  if (!date) { alert('נא לבחור צפי קנייה'); return; }
+  data.planned.push({ id: newId(), note, amount, date });
+  save();
+  $('planNote').value = ''; $('planAmount').value = ''; $('planDate').value = '';
+  renderPlans();
 };
-window.addEventListener('hashchange', applyView);
-applyView();
+$('planList').onclick = ev => {
+  const btn = ev.target.closest('.del');
+  if (!btn || !confirm('למחוק מהרשימה?')) return;
+  data.planned = data.planned.filter(p => p.id !== btn.dataset.id);
+  save();
+  renderPlans();
+};
 
 document.querySelectorAll('.chart-wrap').forEach(wrap => wrap.onclick = ev => {
   const el = ev.target.closest('[data-cat]');
@@ -501,6 +652,7 @@ $('importFile').onchange = async () => {
     if (!isBackup(d)) throw new Error('הקובץ לא נראה כמו גיבוי של האפליקציה');
     if (!confirm(`לשחזר ${d.entries.length} תנועות? הנתונים הנוכחיים יוחלפו`)) return;
     data = d;
+    if (!Array.isArray(data.planned)) data.planned = [];
     save();
     fillCategories();
     render();
