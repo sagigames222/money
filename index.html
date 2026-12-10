@@ -266,6 +266,13 @@ const signed = (v, t) => `<bdi>${esc(signedMoney.format(t === 'income' ? v : -v)
 function isValid(d) {
   return d && Array.isArray(d.entries) && d.categories && Array.isArray(d.categories.income) && Array.isArray(d.categories.expense);
 }
+const isEntry = e => e && (e.type === 'income' || e.type === 'expense')
+  && typeof e.amount === 'number' && Number.isFinite(e.amount) && e.amount > 0
+  && typeof e.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.date)
+  && typeof e.category === 'string' && e.category !== '' && typeof e.id === 'string'
+  && (e.note === undefined || typeof e.note === 'string');
+const isBackup = d => isValid(d) && d.entries.every(isEntry)
+  && [...d.categories.income, ...d.categories.expense].every(c => typeof c === 'string');
 function loadData() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY));
@@ -359,8 +366,9 @@ function renderIncome(items) {
 function render() {
   $('monthLabel').textContent = new Date(ym.y, ym.m, 1).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' });
   const items = monthItems();
-  const sum = t => items.filter(e => e.type === t).reduce((s, e) => s + e.amount, 0);
-  const inc = sum('income'), exp = sum('expense'), bal = inc - exp;
+  const cents = x => Math.round(x * 100) / 100;
+  const sum = t => cents(items.filter(e => e.type === t).reduce((s, e) => s + e.amount, 0));
+  const inc = sum('income'), exp = sum('expense'), bal = cents(inc - exp);
   $('tIn').textContent = money.format(inc);
   $('tOut').textContent = money.format(exp);
   $('tBal').textContent = money.format(bal);
@@ -406,7 +414,7 @@ $('newCat').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); save
 $('form').onsubmit = ev => {
   ev.preventDefault();
   if (!$('catNew').hidden) { saveNewCat(); return; }
-  const amount = Math.round(parseFloat($('amount').value.replace(',', '.')) * 100) / 100;
+  const amount = Math.round(parseFloat($('amount').value.replace(/,/g, '')) * 100) / 100;
   if (!(amount > 0)) { alert('נא להזין סכום'); $('amount').focus(); return; }
   const date = $('date').value;
   if (!date) { alert('נא לבחור תאריך'); return; }
@@ -457,7 +465,7 @@ $('importFile').onchange = async () => {
   if (!f) return;
   try {
     const d = JSON.parse(await f.text());
-    if (!isValid(d)) throw new Error('הקובץ לא נראה כמו גיבוי של האפליקציה');
+    if (!isBackup(d)) throw new Error('הקובץ לא נראה כמו גיבוי של האפליקציה');
     if (!confirm(`לשחזר ${d.entries.length} תנועות? הנתונים הנוכחיים יוחלפו`)) return;
     data = d;
     save();
@@ -468,7 +476,16 @@ $('importFile').onchange = async () => {
   }
 };
 
-$('date').value = iso(today);
+let shownDay = iso(today);
+$('date').value = shownDay;
+document.addEventListener('visibilitychange', () => {
+  const now = new Date(), day = iso(now);
+  if (document.hidden || day === shownDay) return;
+  if ($('date').value === shownDay) $('date').value = day;
+  if (`${ym.y}-${pad(ym.m + 1)}` === shownDay.slice(0, 7)) ym = { y: now.getFullYear(), m: now.getMonth() };
+  shownDay = day;
+  render();
+});
 fillCategories();
 render();
 
