@@ -701,8 +701,8 @@ $('list').onclick = ev => {
 
 // Bank import. Everything is read on the phone; only the reader libraries are downloaded, on first use.
 const LIBS = {
-  pdf: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs',
-  pdfWorker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs',
+  pdf: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/pdf.min.mjs',
+  pdfWorker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/pdf.worker.min.mjs',
   xlsx: 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs',
   ocr: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
 };
@@ -727,9 +727,9 @@ function lib(name) {
 // A "line" is a list of cells { v, x }: v is a string, number or Date, x is the column position.
 const HEAD = [
   ['date', /^תאריך( עסקה| פעולה| רכישה)?$/],
-  ['note', /תיאור|פרטים|בית העסק|שם העסק|הפעולה$/],
-  ['debit', /^חובה|^חיוב$|^סכום חיוב|^סכום החיוב/],
-  ['credit', /^זכות|^זיכוי/],
+  ['note', /תיאור|פרטים|בית ה?עסק|שם ה?עסק|הפעולה$/],
+  ['debit', /^ב?חובה|^חיוב$|^סכום חיוב|^סכום החיוב/],
+  ['credit', /^ב?זכות|^זיכוי/],
   ['balance', /יתרה/],
   ['amount', /^סכום( העסקה| בש"ח| בשקלים)?$/],
 ];
@@ -801,7 +801,7 @@ function nearestCol(cols, x) {
 function parseLines(lines) {
   if (needsFlip(lines)) lines = lines.map(l => l.map(c => typeof c.v === "string" ? { ...c, v: flip(c.v) } : c));
   const head = findHeader(lines);
-  const card = head && /בית העסק|שם העסק|חיוב/.test(lines[head.at].map(c => c.v).join(' '));
+  const card = head && /בית ה?עסק|שם ה?עסק|חיוב/.test(lines[head.at].map(c => c.v).join(' '));
   const out = [];
   for (const line of head ? lines.slice(head.at + 1) : lines) {
     let date = null, note = [], amount = null, type = null;
@@ -915,13 +915,15 @@ async function readImage(src, progress) {
 
 let bankRows = [];
 const entryKey = e => `${e.date}|${e.type}|${Math.round(e.amount * 100)}`;
+// Matched by count against saved entries only: two identical coffees in one file are both real.
 function markDuplicates() {
-  const seen = new Set(data.entries.map(entryKey));
+  const left = new Map();
+  for (const e of data.entries) left.set(entryKey(e), (left.get(entryKey(e)) || 0) + 1);
   for (const r of bankRows) {
-    const k = entryKey(r);
-    r.dup = seen.has(k);
+    const k = entryKey(r), n = left.get(k) || 0;
+    r.dup = n > 0;
     r.on = !r.dup;
-    seen.add(k);
+    if (n) left.set(k, n - 1);
   }
 }
 function bankStatus(text, err) {
