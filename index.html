@@ -138,9 +138,6 @@
   .legend bdi { text-align: end; }
   .swatch { width: 12px; height: 12px; border-radius: 3px; }
   .legend .pct { color: var(--muted); font-size: 13px; text-align: end; }
-  .sub { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
-  .sub h3 { margin: 0 0 8px; font-size: 13px; font-weight: 400; color: var(--text-2); }
-  .sub .r { display: flex; justify-content: space-between; min-height: 32px; align-items: center; }
 
   /* Transactions */
   .tx { display: flex; align-items: center; gap: 12px; min-height: 64px; border-top: 1px solid var(--line); }
@@ -164,13 +161,23 @@
 <div class="page">
   <header>
     <div class="title">
-      <div class="app">הכסף שלי</div>
+      <div class="app" id="viewName">הכסף שלי</div>
       <h1 id="monthLabel"></h1>
     </div>
+    <button class="icon-btn" id="viewBtn" aria-label="גרפים"></button>
     <button class="icon-btn" id="prev" aria-label="חודש קודם"><svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
     <button class="icon-btn" id="next" aria-label="חודש הבא"><svg class="i" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
   </header>
 
+  <section class="card" id="chartsView" hidden>
+    <div class="seg" role="tablist">
+      <button type="button" data-chart="expense" class="expense on" role="tab">הוצאות</button>
+      <button type="button" data-chart="income" class="income" role="tab">הכנסות</button>
+    </div>
+    <div id="chartWrap"></div>
+  </section>
+
+  <div id="mainView">
   <section class="card receipt">
     <div class="balance">
       <div class="label">יתרה החודש</div>
@@ -217,11 +224,6 @@
     <button class="primary" type="submit">שמירה</button>
   </form>
 
-  <section class="card">
-    <h2>הוצאות לפי קטגוריה</h2>
-    <div id="chartWrap"></div>
-    <div id="incomeWrap"></div>
-  </section>
 
   <section class="card">
     <h2>תנועות החודש</h2>
@@ -237,6 +239,7 @@
     </div>
     <input type="file" id="importFile" accept="application/json,.json" hidden>
   </section>
+  </div>
 </div>
 
 <script>
@@ -295,6 +298,7 @@ function save() {
 let data = loadData();
 let type = 'expense';
 let focusCat = null;
+let chartType = 'expense';
 const today = new Date();
 let ym = { y: today.getFullYear(), m: today.getMonth() };
 
@@ -323,7 +327,8 @@ function arc(cx, cy, r0, r1, a0, a1) {
 }
 
 function renderChart(items) {
-  const byCat = sumByCategory(items, 'expense');
+  const isInc = chartType === 'income';
+  const byCat = sumByCategory(items, chartType);
   // The 7 biggest categories get their own color; smaller ones fold into "אחר"; uncategorized stays its own slice, last.
   const ranked = [...byCat].filter(([c]) => c !== OTHER && c !== NONE).sort((a, b) => b[1] - a[1]);
   const slices = ranked.slice(0, SERIES.length).map(([name, value], i) => ({ name, value, color: SERIES[i] }));
@@ -331,7 +336,7 @@ function renderChart(items) {
   if (rest) slices.push({ name: OTHER, value: rest, color: OTHER_COLOR });
   if (byCat.has(NONE)) slices.push({ name: NONE, value: byCat.get(NONE), color: NONE_COLOR });
   const total = slices.reduce((s, x) => s + x.value, 0);
-  if (!total) { $('chartWrap').innerHTML = '<div class="empty">אין הוצאות בחודש הזה</div>'; return; }
+  if (!total) { $('chartWrap').innerHTML = `<div class="empty">אין ${isInc ? 'הכנסות' : 'הוצאות'} בחודש הזה</div>`; return; }
   if (focusCat && !slices.some(s => s.name === focusCat)) focusCat = null;
 
   let a = 0, paths = '';
@@ -345,13 +350,13 @@ function renderChart(items) {
   }
   const f = focusCat && slices.find(s => s.name === focusCat);
   const center = f
-    ? `<div class="label">${esc(catLabel(f.name))} ·${pctFmt.format(f.value / total)}</div><bdi class="num">${esc(money.format(f.value))}</bdi>`
-    : `<div class="label">סך הוצאות</div><bdi class="num">${esc(money.format(total))}</bdi>`;
+    ? `<div class="label">${esc(catLabel(f.name))} · ${pctFmt.format(f.value / total)}</div><bdi class="num">${esc(money.format(f.value))}</bdi>`
+    : `<div class="label">סך ${isInc ? 'הכנסות' : 'הוצאות'}</div><bdi class="num">${esc(money.format(total))}</bdi>`;
 
   $('chartWrap').innerHTML = `
     <div class="chart">
       <div class="donut${f ? ' focused' : ''}">
-        <svg viewBox="0 0 200 200" role="img" aria-label="הוצאות לפי קטגוריה">${paths}</svg>
+        <svg viewBox="0 0 200 200" role="img" aria-label="${isInc ? 'הכנסות' : 'הוצאות'} לפי קטגוריה">${paths}</svg>
         <div class="center">${center}</div>
       </div>
     </div>
@@ -363,15 +368,6 @@ function renderChart(items) {
         <span class="pct num">${pctFmt.format(s.value / total)}</span>
       </li>`).join('')}
     </ul>`;
-}
-
-function renderIncome(items) {
-  const rows = [...sumByCategory(items, 'income')].sort((a, b) => (a[0] === NONE) - (b[0] === NONE) || b[1] - a[1]);
-  $('incomeWrap').innerHTML = rows.length ? `
-    <div class="sub">
-      <h3>הכנסות לפי קטגוריה</h3>
-      ${rows.map(([c, v]) => `<div class="r"><span>${esc(catLabel(c))}</span><bdi class="num">${esc(money.format(v))}</bdi></div>`).join('')}
-    </div>` : '';
 }
 
 function render() {
@@ -386,7 +382,6 @@ function render() {
   $('tBal').className = 'num' + (bal < 0 ? ' neg' : '');
 
   renderChart(items);
-  renderIncome(items);
 
   $('list').innerHTML = items.length ? items.map(e => `
     <div class="tx">
@@ -436,6 +431,34 @@ $('form').onsubmit = ev => {
   ym = { y, m: m - 1 };
   render();
 };
+
+document.querySelectorAll('[data-chart]').forEach(b => b.onclick = () => {
+  chartType = b.dataset.chart;
+  document.querySelectorAll('[data-chart]').forEach(x => x.classList.toggle('on', x === b));
+  focusCat = null;
+  render();
+});
+
+// The charts screen lives at #charts, so the phone's back button returns to the main screen.
+const ICON_CHART = '<svg class="i" viewBox="0 0 24 24"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>';
+const ICON_LIST = '<svg class="i" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M3 12h18"/><path d="M3 18h18"/></svg>';
+let openedCharts = false;
+function applyView() {
+  const charts = location.hash === '#charts';
+  $('chartsView').hidden = !charts;
+  $('mainView').hidden = charts;
+  $('viewName').textContent = charts ? 'גרפים' : 'הכסף שלי';
+  $('viewBtn').innerHTML = charts ? ICON_LIST : ICON_CHART;
+  $('viewBtn').setAttribute('aria-label', charts ? 'חזרה לתנועות' : 'גרפים');
+  window.scrollTo(0, 0);
+}
+$('viewBtn').onclick = () => {
+  if (location.hash !== '#charts') { openedCharts = true; location.hash = 'charts'; }
+  else if (openedCharts) history.back();
+  else { history.replaceState(null, '', location.pathname); applyView(); }
+};
+window.addEventListener('hashchange', applyView);
+applyView();
 
 $('chartWrap').onclick = ev => {
   const el = ev.target.closest('[data-cat]');
