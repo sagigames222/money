@@ -243,7 +243,7 @@
   .bank-row { display: grid; grid-template-columns: 28px 1fr; gap: 4px 8px; padding: 12px 0; border-top: 1px solid var(--line); }
   .bank-row:first-child { border-top: 0; }
   .bank-row > input[type="checkbox"] { width: 20px; height: 20px; margin: 14px 0 0; accent-color: var(--accent); }
-  .bank-row .note { height: 48px; }
+  .bank-row .desc { height: 48px; }
   .bank-row .line2 { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }
   .bank-row .line2 input { height: 40px; font-size: 14px; padding: 0 10px; }
   .bank-row .line2 .amt-in { text-align: right; font-variant-numeric: tabular-nums; }
@@ -251,7 +251,7 @@
   .bank-row .kind.expense { color: var(--neg); }
   .bank-row .kind.income { color: var(--pos); }
   .bank-row .dup { grid-column: 2; font-size: 12px; color: var(--muted); }
-  .bank-row.off .note, .bank-row.off .line2 { opacity: 0.45; }
+  .bank-row.off .desc, .bank-row.off .line2 { opacity: 0.45; }
 
   /* ===== Banknote design =====
      Each page takes the colour of a shekel bill: 50 green, 100 orange, 200 blue.
@@ -309,9 +309,6 @@
     background: repeating-linear-gradient(to bottom, var(--note-ink) 0 10px, transparent 10px 14px);
     opacity: 0.5;
   }
-  .note-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
-  .serial { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; color: var(--note-ink); direction: ltr; }
-  .denom { font-family: var(--font-figure); font-weight: 700; font-size: 22px; line-height: 1; color: var(--note-ink); }
   .note .label { color: var(--text-2); }
   .note .balance .num, .plan-total.note .num {
     font-family: var(--font-figure); font-weight: 700; font-size: 44px; line-height: 1.1; letter-spacing: -0.01em;
@@ -453,7 +450,6 @@
     <section class="card plan-total note">
       <div class="art" aria-hidden="true"></div>
       <div class="thread" aria-hidden="true"></div>
-      <div class="note-top"><span class="serial" aria-hidden="true">200 · PLAN</span><span class="denom" aria-hidden="true">₪</span></div>
       <div class="micro" aria-hidden="true"></div>
       <div class="label">סך הוצאות מתוכננות</div>
       <bdi class="num" id="planTotal"></bdi>
@@ -1153,7 +1149,7 @@ function renderBankRows() {
   $('bankRows').innerHTML = bankRows.map((r, i) => `
     <div class="bank-row${r.on ? '' : ' off'}" data-i="${i}">
       <input type="checkbox" data-f="on"${r.on ? ' checked' : ''} aria-label="להוסיף את השורה">
-      <input class="note" data-f="note" value="${esc(r.note)}" aria-label="תיאור">
+      <input class="desc" data-f="note" value="${esc(r.note)}" aria-label="תיאור">
       <div class="line2">
         <input type="date" data-f="date" value="${esc(r.date)}" aria-label="תאריך">
         <input class="amt-in" data-f="amount" inputmode="decimal" dir="ltr" value="${esc(r.amount.toFixed(2))}" aria-label="סכום">
