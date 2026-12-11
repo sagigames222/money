@@ -1,7 +1,7 @@
 // Network first, so updates show up right away; falls back to the cache when offline.
 // The app's own files skip the browser's HTTP cache (GitHub Pages lets it keep them 10 minutes),
 // so a new version shows on the next open instead of up to 10 minutes later.
-const CACHE = 'money-v9';
+const CACHE = 'money-v10';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
